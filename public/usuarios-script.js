@@ -95,7 +95,9 @@ function renderUsuarios(usuarios) {
       <td>${usuario.rol}</td>
       <td>${new Date(usuario.fechaRegistro).toLocaleString()}</td>
       <td>
-        <button onclick="eliminarUsuario(${usuario.id})" class="btn-eliminar">Eliminar</button>
+        ${usuario.cuentaProtegida
+          ? '<span>Cuenta principal protegida</span>'
+          : `<button onclick="eliminarUsuario(${usuario.id})" class="btn-eliminar">Eliminar</button>`}
       </td>
     `;
     tabla.appendChild(fila);

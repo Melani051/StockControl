@@ -1,6 +1,6 @@
 const express = require("express");
 const { verificarAutenticacion, verificarAdmin } = require("../middleware/auth");
-const { leerUsuarios, guardarUsuarios } = require("../lib/usuarios");
+const { leerUsuarios, guardarUsuarios, esCuentaProtegida } = require("../lib/usuarios");
 
 const router = express.Router();
 
@@ -8,7 +8,10 @@ const router = express.Router();
 router.get("/", verificarAutenticacion, verificarAdmin, (req, res) => {
   const usuarios = leerUsuarios();
   // No incluir contraseñas en la respuesta
-  const usuariosSinPassword = usuarios.map(({ password, ...rest }) => rest);
+  const usuariosSinPassword = usuarios.map(({ password, ...rest }) => ({
+    ...rest,
+    cuentaProtegida: esCuentaProtegida(rest)
+  }));
   res.json(usuariosSinPassword);
 });
 
@@ -71,33 +74,51 @@ router.get("/:id", verificarAutenticacion, (req, res) => {
   res.json(usuarioSinPassword);
 });
 
-// Eliminar usuario (solo admin)
-router.delete("/:id", verificarAutenticacion, verificarAdmin, (req, res) => {
-  const usuarios = leerUsuarios();
-  const usuarioIndex = usuarios.findIndex((u) => u.id === Number(req.params.id));
+function crearControladorEliminarUsuario(almacen) {
+  const leer = almacen.leerUsuarios || leerUsuarios;
+  const guardar = almacen.guardarUsuarios || guardarUsuarios;
 
-  if (usuarioIndex === -1) {
-    return res.status(404).json({ mensaje: "Usuario no encontrado" });
-  }
+  return (req, res) => {
+    const usuarios = leer();
+    const usuarioIndex = usuarios.findIndex((u) => u.id === Number(req.params.id));
 
-  // Evitar que se elimine el último administrador
-  const usuarioAEliminar = usuarios[usuarioIndex];
-  if (process.env.NODE_ENV === "production" && usuarioAEliminar.id === 1) {
-    return res.status(400).json({ mensaje: "No se puede eliminar el administrador configurado" });
-  }
-
-  if (usuarioAEliminar.rol === "Administrador") {
-    const admins = usuarios.filter((u) => u.rol === "Administrador");
-    if (admins.length === 1) {
-      return res.status(400).json({ mensaje: "No se puede eliminar el último administrador" });
+    if (usuarioIndex === -1) {
+      return res.status(404).json({ mensaje: "Usuario no encontrado" });
     }
-  }
 
-  usuarios.splice(usuarioIndex, 1);
-  guardarUsuarios(usuarios);
+    const usuarioAEliminar = usuarios[usuarioIndex];
+    if (esCuentaProtegida(usuarioAEliminar)) {
+      return res.status(400).json({ mensaje: "No se puede eliminar la cuenta principal del sistema" });
+    }
 
-  res.json({ mensaje: "Usuario eliminado exitosamente" });
-});
+    // Evitar que se elimine el último administrador
+    if (usuarioAEliminar.rol === "Administrador") {
+      const admins = usuarios.filter((u) => u.rol === "Administrador");
+      if (admins.length === 1) {
+        return res.status(400).json({ mensaje: "No se puede eliminar el último administrador" });
+      }
+    }
+
+    usuarios.splice(usuarioIndex, 1);
+    guardar(usuarios);
+
+    res.json({ mensaje: "Usuario eliminado exitosamente" });
+  };
+}
+
+function crearRouterEliminacionUsuarios(almacen = {}) {
+  const ruta = express.Router();
+  ruta.delete(
+    "/:id",
+    verificarAutenticacion,
+    verificarAdmin,
+    crearControladorEliminarUsuario(almacen)
+  );
+  return ruta;
+}
+
+// La misma ruta se usa desde la app y desde las pruebas HTTP con almacenamiento aislado.
+router.use(crearRouterEliminacionUsuarios());
 
 // Actualizar usuario (solo admin puede actualizar otros, usuarios pueden actualizar su info)
 router.put("/:id", verificarAutenticacion, (req, res) => {
@@ -145,3 +166,4 @@ router.put("/:id", verificarAutenticacion, (req, res) => {
 });
 
 module.exports = router;
+module.exports.crearRouterEliminacionUsuarios = crearRouterEliminacionUsuarios;
