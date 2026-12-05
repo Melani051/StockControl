@@ -273,10 +273,24 @@ function renderDashboard(productos, movimientos) {
 }
 
 async function cargarDatos() {
+  const necesitaProductos = Boolean(
+    document.getElementById('totalProductos') ||
+    document.getElementById('tablaProductos') ||
+    document.getElementById('productoId')
+  );
+  const necesitaMovimientos = Boolean(
+    document.getElementById('ultimosMovimientos') ||
+    document.getElementById('tablaMovimientos')
+  );
+  const necesitaUsuarios = obtenerUsuarioActual()?.rol === 'Administrador' && Boolean(
+    document.getElementById('tablaProductos') ||
+    document.getElementById('usuarioId')
+  );
+
   const [productos, movimientos, usuarios] = await Promise.all([
-    cargarProductos(),
-    cargarMovimientos(),
-    cargarUsuarios()
+    necesitaProductos ? cargarProductos() : Promise.resolve([]),
+    necesitaMovimientos ? cargarMovimientos() : Promise.resolve([]),
+    necesitaUsuarios ? cargarUsuarios() : Promise.resolve([])
   ]);
 
   productosCache = productos;
